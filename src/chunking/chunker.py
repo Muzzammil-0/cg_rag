@@ -5,6 +5,11 @@ from pathlib import Path
 # --- DOCKER PATH FIX ---
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
+# Configuration
+MIN_CHUNK_LEN = 120      # Drop chunks shorter than this (kills TOC entries & footnotes)
+MAX_CHUNK_LEN = 1500     # Split chunks longer than this (saves them from 256-token truncation)
+OVERLAP_LEN = 200        # Overlap when splitting long chunks
+
 def clean_text(text):
     text = re.sub(r'\n{3,}', '\n\n', text)
     text = re.sub(r'Contents\s*\n\s*ARTICLES\s*\([ivx]+\)', '', text)
@@ -24,14 +29,64 @@ def is_toc_chunk(chunk):
 
 def is_noise_chunk(chunk):
     text = chunk["text"].strip()
-    if len(text) < 60:
+    
+    # 1. Too short to be useful
+    if len(text) < MIN_CHUNK_LEN:
         return True
+        
+    # 2. Amendment footnotes
     if re.match(r'^\d+\.\s+(Subs\.|Ins\.|Omitted|Repealed|w\.e\.f)', text):
         if len(text) < 200:
             return True
+            
+    # 3. TOC lines that slipped through (e.g., "7. Certain legitimate uses ..... 5")
+    if re.match(r'^\d+[A-Z]?\.\s+.*?\.{3,}\s*\d+$', text):
+        return True
+        
     return False
 
+def split_long_chunk(chunk, max_len=MAX_CHUNK_LEN, overlap=OVERLAP_LEN):
+    """Splits a chunk that is too long into overlapping sub-chunks."""
+    text = chunk["text"]
+    meta = chunk["metadata"]
+    
+    if len(text) <= max_len:
+        return [chunk]
+        
+    sub_chunks = []
+    start = 0
+    
+    while start < len(text):
+        end = start + max_len
+        
+        # Try to find a sentence boundary to cut cleanly
+        if end < len(text):
+            last_period = text.rfind('. ', start, end)
+            last_newline = text.rfind('\n', start, end)
+            cut_point = max(last_period, last_newline)
+            
+            if cut_point > start + (max_len // 2):
+                end = cut_point + 1 # Include the period/newline
+                
+        sub_text = text[start:end].strip()
+        
+        if len(sub_text) > 50: # Only keep meaningful parts
+            # Add "part" metadata so you know it's a continuation
+            new_meta = {**meta}
+            part_num = len(sub_chunks) + 1
+            new_meta["part"] = part_num
+            
+            sub_chunks.append({
+                "text": sub_text,
+                "metadata": new_meta
+            })
+            
+        start = end - overlap if end < len(text) else end
+        
+    return sub_chunks
+
 def chunk_constitution(text, source):
+    # (Unchanged, as it was working correctly)
     body_marker = "India, that is Bharat"
     marker_index = text.find(body_marker)
     start_pos = 0
@@ -73,6 +128,7 @@ def chunk_constitution(text, source):
     return chunks
 
 def split_constitution_subsections(chunks):
+    # (Unchanged)
     result = []
     for c in chunks:
         if c["metadata"].get("doc_type") != "constitution":
@@ -107,18 +163,9 @@ def split_constitution_subsections(chunks):
         sub_text = text[sub_abs_start:].strip()
 
         if parent_text:
-            result.append({
-                "text": parent_text,
-                "metadata": {**c["metadata"]}
-            })
+            result.append({"text": parent_text, "metadata": {**c["metadata"]}})
         if sub_text:
-            result.append({
-                "text": sub_text,
-                "metadata": {
-                    **c["metadata"],
-                    "article": sub_article
-                }
-            })
+            result.append({"text": sub_text, "metadata": {**c["metadata"], "article": sub_article}})
 
     return result
 
@@ -133,18 +180,37 @@ def chunk_generic_act(text, source):
         matches = list(pattern.finditer(text))
 
     chunks = []
+    prev_section_num = 0  # For the monotonic check
+    
     for i, match in enumerate(matches):
-        number = match.group(1)
+        number_str = match.group(1)
+        
+        # FIX 1: Monotonic check (reject TOC entries and footnotes that go backwards)
+        try:
+            # Extract just the digits (e.g., "11A" -> 11)
+            num_digits = int(re.match(r'(\d+)', number_str).group(1))
+            if num_digits < prev_section_num - 5: 
+                # Allow small backwards jumps for amendment inserts, but skip big jumps (like TOC)
+                continue
+            prev_section_num = num_digits
+        except Exception:
+            pass
+
         start = match.start()
         end = matches[i+1].start() if i+1 < len(matches) else len(text)
         chunk_text = text[start:end].strip()
         chunk_text = re.sub(r'^\d{1,3}\[\s*', '', chunk_text)
+        
+        # FIX 2: Min length check (kills "7. Certain legitimate uses" footnotes/TOC lines)
+        if len(chunk_text) < MIN_CHUNK_LEN:
+            continue
+            
         chunks.append({
             "text": chunk_text,
             "metadata": {
                 "source": source,
                 "doc_type": "act",
-                "section": number
+                "section": number_str
             }
         })
     return chunks
@@ -166,11 +232,7 @@ def chunk_judgment(text, source):
     if not matches:
         chunks.append({
             "text": text.strip(),
-            "metadata": {
-                "source": source,
-                "doc_type": "judgment",
-                "para": "unknown"
-            }
+            "metadata": {"source": source, "doc_type": "judgment", "para": "unknown"}
         })
         return chunks
 
@@ -180,21 +242,16 @@ def chunk_judgment(text, source):
         end = matches[i+1].start() if i+1 < len(matches) else len(text)
         chunk_text = text[start:end].strip()
 
-        if len(chunk_text) < 100:
+        if len(chunk_text) < MIN_CHUNK_LEN:
             continue
 
         chunks.append({
             "text": chunk_text,
-            "metadata": {
-                "source": source,
-                "doc_type": "judgment",
-                "para": para_num
-            }
+            "metadata": {"source": source, "doc_type": "judgment", "para": para_num}
         })
     return chunks
 
 def main():
-    # UPDATE PATHS
     input_file = PROJECT_ROOT / "data/processed/extracted_text.json"
     output_file = PROJECT_ROOT / "data/processed/chunks_v2.jsonl"
 
@@ -205,6 +262,7 @@ def main():
     stats = {
         "total": 0, "toc_filtered": 0, "noise_filtered": 0, 
         "acts_processed": 0, "judgments_processed": 0,
+        "long_chunks_split": 0
     }
 
     for filename, entry in extracted.items():
@@ -229,13 +287,21 @@ def main():
                 chunks = chunk_generic_act(cleaned, filename)
 
         for c in chunks:
-            if is_toc_chunk(c):
+            if is_toc_chunk(c): 
                 stats["toc_filtered"] += 1
                 continue
-            if is_noise_chunk(c):
+            if is_noise_chunk(c): 
                 stats["noise_filtered"] += 1
                 continue
-            all_chunks.append(c)
+                
+            # FIX 3: Split long chunks before saving
+            if len(c["text"]) > MAX_CHUNK_LEN:
+                split_chunks = split_long_chunk(c)
+                all_chunks.extend(split_chunks)
+                if len(split_chunks) > 1:
+                    stats["long_chunks_split"] += 1
+            else:
+                all_chunks.append(c)
 
     before_count = len(all_chunks)
     all_chunks = split_constitution_subsections(all_chunks)
@@ -247,13 +313,16 @@ def main():
         for chunk in all_chunks:
             f.write(json.dumps(chunk, ensure_ascii=False) + "\n")
 
-    print(f"Total documents scanned: {stats['total']}")
-    print(f"Acts processed: {stats['acts_processed']}")
-    print(f"Judgments processed: {stats['judgments_processed']}")
-    print(f"Filtered TOC: {stats['toc_filtered']}")
-    print(f"Filtered noise: {stats['noise_filtered']}")
-    print(f"Sub-articles split out: {split_extra}")
-    print(f"Kept chunks: {len(all_chunks)} -> {output_file}")
+    print("="*40)
+    print(f"Total docs scanned:      {stats['total']}")
+    print(f"Acts processed:          {stats['acts_processed']}")
+    print(f"Judgments processed:     {stats['judgments_processed']}")
+    print(f"Filtered TOC:            {stats['toc_filtered']}")
+    print(f"Filtered noise/short:    {stats['noise_filtered']}")
+    print(f"Long sections split:     {stats['long_chunks_split']}")
+    print(f"Sub-articles split out:  {split_extra}")
+    print(f"Final chunks kept:       {len(all_chunks)} -> {output_file}")
+    print("="*40)
 
 if __name__ == "__main__":
     main()

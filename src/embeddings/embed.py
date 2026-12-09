@@ -8,22 +8,45 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 def load_chunks(jsonl_path):
     chunks = []
     with open(jsonl_path, 'r', encoding='utf-8') as f:
-        for line in f:
-            chunks.append(json.loads(line))
+        for line_num, line in enumerate(f, 1):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                chunks.append(json.loads(line))
+            except json.JSONDecodeError:
+                print(f"⚠️ Skipping malformed JSON on line {line_num}")
     return chunks
 
 def get_contextual_text(chunk):
-    """Prepends Act name and Section to the text for better retrieval."""
+    """Prepends Act name and Section/Para to the text for better retrieval."""
     meta = chunk["metadata"]
-    source = meta.get("source", "").replace(".pdf", "").replace(".PDF", "")
-    sec = meta.get("section", meta.get("article", meta.get("para", "")))
     
-    # Clean up source name (e.g., "Protection_of_Women_from_Domestic_Violence_Act_2005")
+    # Clean source name
+    source = meta.get("source", "")
+    source = source.rsplit('.', 1)[0] # Strips .pdf, .PDF, etc.
     source = source.replace("_", " ")
     
-    if sec:
-        return f"[{source}] [Section {sec}] {chunk['text']}"
-    return f"[{source}] {chunk['text']}"
+    # Determine the correct label and number based on the metadata
+    if "section" in meta:
+        label = "Section"
+        sec_num = meta["section"]
+    elif "article" in meta:
+        label = "Article"
+        sec_num = meta["article"]
+    elif "para" in meta:
+        label = "Para"
+        sec_num = meta["para"]
+    else:
+        label = ""
+        sec_num = ""
+        
+    # Handle split parts (e.g., CG Rent Act Section 11 Part 2)
+    part_str = f" (Part {meta['part']})" if "part" in meta else ""
+    
+    if sec_num:
+        return f"[{source}] [{label} {sec_num}]{part_str} {chunk['text']}"
+    return f"[{source}]{part_str} {chunk['text']}"
 
 def main():
     chunks_file = PROJECT_ROOT / "data/processed/chunks_v2.jsonl"
@@ -36,19 +59,25 @@ def main():
 
     model = SentenceTransformer('all-MiniLM-L6-v2')
     
-    # WE USE THE CONTEXTUAL TEXT HERE
     texts = [get_contextual_text(chunk) for chunk in chunks]
     ids = [f"chunk_{i}" for i in range(len(chunks))]
     metadatas = [chunk["metadata"] for chunk in chunks]
 
     print("Generating embeddings...")
-    embeddings = model.encode(texts, show_progress_bar=True, batch_size=32)
+    # normalize_embeddings=True ensures cosine distance works perfectly
+    embeddings = model.encode(
+        texts, 
+        show_progress_bar=True, 
+        batch_size=32,
+        normalize_embeddings=True 
+    )
 
     client = chromadb.PersistentClient(path=str(db_path))
     try:
         client.delete_collection(collection_name)
-    except:
+    except Exception:
         pass
+        
     collection = client.create_collection(collection_name, metadata={"hnsw:space": "cosine"})
 
     total = len(chunks)
@@ -58,11 +87,11 @@ def main():
         collection.add(
             ids=ids[start:end],
             embeddings=embeddings[start:end].tolist(),
-            documents=texts[start:end], # Store the contextual text in Chroma
+            documents=texts[start:end],
             metadatas=metadatas[start:end]
         )
 
-    print(f"Stored {total} chunks in Chroma at {db_path}")
+    print(f"✅ Stored {total} chunks in Chroma at {db_path}")
 
 if __name__ == "__main__":
     main()

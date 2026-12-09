@@ -20,6 +20,9 @@ class QueryResponse(BaseModel):
     confidence: float
     latency_ms: int
     retrieved: list[RetrievedChunk]
+    
+    
+    related_references: list[str] = []
 
 
 class HealthResponse(BaseModel):

@@ -28,6 +28,27 @@ build_if_needed()
 print("Pre-startup: complete.")
 print("GROQ_API_KEY set:", bool(os.getenv("GROQ_API_KEY")))
 
+# Helper to format citations cleanly
+def _format_citation(c_idx, results):
+    idx = c_idx - 1
+    if 0 <= idx < len(results):
+        m = results[idx]["metadata"]
+        src = m.get("source", "")
+        
+        # Determine correct label (Section, Article, Para)
+        if "section" in m: label = "Section"
+        elif "article" in m: label = "Article"
+        elif "para" in m: label = "Para"
+        else: label = ""
+        
+        sec_val = m.get("section") or m.get("article") or m.get("para") or ""
+        sec_str = str(sec_val)
+        if "part" in m:
+            sec_str += f" (Part {m['part']})"
+            
+        return f"- **[Citation {c_idx}]** {src} — {label} {sec_str}"
+    return None
+
 # ------------------------------------------------------------
 # Tab 1: Ask a legal question
 # ------------------------------------------------------------
@@ -42,18 +63,23 @@ def chat_fn(message, history):
 
     answer = answer_data.get("answer", "")
     citations = answer_data.get("citations", [])
+    related_refs = answer_data.get("related_references", [])
 
+    # 1. Format citations
     citation_lines = []
     for c in citations:
-        idx = c - 1
-        if 0 <= idx < len(results):
-            m = results[idx]["metadata"]
-            src = m.get("source", "")
-            sec = m.get("section", m.get("article", m.get("para", "")))
-            citation_lines.append(f"- **[Citation {c}]** {src} — Section {sec}")
+        formatted = _format_citation(c, results)
+        if formatted:
+            citation_lines.append(formatted)
 
     if citation_lines:
         answer += "\n\n### Sources\n" + "\n".join(citation_lines)
+
+    # 2. Display Graceful Fallback (Related Provisions)
+    if related_refs:
+        answer += "\n\n### 📚 Related Provisions in Corpus\n"
+        for ref in related_refs:
+            answer += f"- {ref}\n"
 
     return answer
 
@@ -76,7 +102,6 @@ def reasoning_fn(fact_pattern):
         return
 
     # --- YIELD 1: IMMEDIATE FEEDBACK ---
-    # This fires the exact millisecond the button is clicked
     yield (
         "*Analyzing fact pattern...*", 
         "*Extracting legal issues and running multi-query retrieval...*", 
@@ -102,8 +127,9 @@ def reasoning_fn(fact_pattern):
     for p in result.get("provisions", []):
         quote = p.get('quote', '')
         quote_str = f"\n  > *\"{quote}\"*" if quote else ""
+        verified = "✓ " if p.get("quote_verified") else ""
         provisions_lines.append(
-            f"- **{p.get('source', '')} {p.get('section', '')}**\n  **Relevance:** {p.get('relevance', '')}{quote_str}"
+            f"- {verified}**{p.get('source', '')} {p.get('section', '')}**\n  **Relevance:** {p.get('relevance', '')}{quote_str}"
         )
     provisions = "\n\n".join(provisions_lines) or "—"
 
@@ -127,16 +153,13 @@ def reasoning_fn(fact_pattern):
     else:
         outcome = "—"
 
-    # 6. Sources
+    # 6. Sources (Using the same helper)
     citations = result.get("citations", [])
     source_lines = []
     for c in citations:
-        idx = c - 1
-        if 0 <= idx < len(results):
-            m = results[idx]["metadata"]
-            src = m.get("source", "")
-            sec = m.get("section", m.get("article", m.get("para", "")))
-            source_lines.append(f"- **[Citation {c}]** {src} — Section {sec}")
+        formatted = _format_citation(c, results)
+        if formatted:
+            source_lines.append(formatted)
 
     confidence = result.get("confidence", 0.0)
     sources_md = ""
@@ -152,7 +175,7 @@ def reasoning_fn(fact_pattern):
 # UI Layout
 # ------------------------------------------------------------
 with gr.Blocks(title="CG Legal RAG") as demo:
-    gr.Markdown("# CG Legal RAG")
+    gr.Markdown("# ⚖️ CG Legal RAG")
     gr.Markdown("Legal research assistant for Indian and Chhattisgarh law.")
     
     with gr.Tab("Ask a legal question"):
@@ -177,8 +200,8 @@ with gr.Blocks(title="CG Legal RAG") as demo:
         fact_input = gr.Textbox(
             label="Fact pattern",
             placeholder=(
-                "Example: Anjali discovers her company is secretly harvesting user data in violation of the DPDP Act. "
-                "She reports it, and the CEO fires her without notice, refuses to pay her pending salary, and threatens to arrest her for defamation."
+                "Example: A tenant in Bhilai was evicted by their landlord without any written notice or a court order. "
+                "The landlord claims he needed the property back for his son's business."
             ),
             lines=6,
         )

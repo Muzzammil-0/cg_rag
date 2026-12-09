@@ -36,7 +36,7 @@ def _log_query(question: str, answer_data: dict, results: list, latency_ms: int)
     match_type = None
     if top:
         meta = top.get("metadata", {})
-        top_section = str(meta.get("section", meta.get("article", ""))) or None
+        top_section = str(meta.get("section", meta.get("article", meta.get("para", "")))) or None
         match_type = top.get("match_type")
 
     try:
@@ -68,9 +68,16 @@ def _create_retrieved_chunks(results: list) -> list[RetrievedChunk]:
     retrieved = []
     for r in results:
         m = r.get("metadata", {})
+        
+        # Updated to handle Para and Parts correctly
+        sec_val = m.get("section") or m.get("article") or m.get("para") or ""
+        sec_str = str(sec_val)
+        if "part" in m:
+            sec_str += f" (Part {m['part']})"
+
         chunk_data = {
             "source": m.get("source", ""),
-            "section": str(m.get("section", m.get("article", ""))) or "",
+            "section": sec_str,
             "snippet": r.get("text", "")[:400],
             "match_type": r.get("match_type", ""),
         }
@@ -92,7 +99,6 @@ def query(req: QueryRequest):
     start = time.time()
 
     try:
-        # Note: generate_answer in generator.py takes verbose=False by default in our V2 merge
         answer_data, results = generate_answer(req.question, top_k=req.top_k, verbose=False)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Generation failed: {e}")
@@ -101,6 +107,9 @@ def query(req: QueryRequest):
 
     _log_query(req.question, answer_data, results, latency_ms)
     retrieved = _create_retrieved_chunks(results)
+    
+    
+    related = answer_data.get("related_references", [])
 
     return QueryResponse(
         question=req.question,
@@ -109,4 +118,5 @@ def query(req: QueryRequest):
         confidence=float(answer_data.get("confidence", 0.0)),
         latency_ms=latency_ms,
         retrieved=retrieved,
+        related_references=related,
     )

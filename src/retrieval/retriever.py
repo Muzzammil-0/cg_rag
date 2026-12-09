@@ -28,9 +28,10 @@ from src.retrieval.query_analyzer import (
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 # ----------------------------
-# Constants
+# Constants (Mapped exactly to your filenames)
 # ----------------------------
-SOURCE_PATTERNS: List[Tuple[List[str], str]] = [
+SOURCE_PATTERNS: List[Tuple[List[str], Union[str, List[str]]]] = [
+    # --- CENTRAL ACTS ---
     (["domestic violence", "dv act"], "Domestic_Violence"),
     (["bnss", "bharatiya nagarik suraksha", "nagarik suraksha"], "Bharatiya_Nagarik"),
     (["bsa", "bharatiya sakshya", "sakshya"], "BSA"),
@@ -39,58 +40,61 @@ SOURCE_PATTERNS: List[Tuple[List[str], str]] = [
     (["crpc", "criminal procedure"], "criminal_procedure"),
     (["cpc", "civil procedure"], "civil_procedure"),
     (["evidence act", "indian evidence", "iea"], "iea_1872"),
-    (["constitution"], "constitution"),
+    (["constitution"], "Constitution"),
     (["hindu marriage"], "Hindu_Marriage"),
     (["special marriage"], "Special_Marriage"),
     (["dowry prohibition", "dowry"], "Dowry_Prohibition"),
-    (["child marriage", "pcma", "prohibition of child marriage"], "Child_Marriage"),
-    (["maintenance and welfare of parents", "parents act"], "Maintenance_and_Welfare"),
-    (["juvenile justice", "jj act", "juvenile"], "Juvenile"),
+    (["child marriage", "pcma"], "CHILD MARRIAGE"),
+    (["maintenance and welfare of parents", "parents act"], "Maintenance and Welfare"),
+    (["juvenile justice", "jj act"], "Juvenile Justice"),
     (["contract act"], "Contract"),
-    (["transfer of property", "tpa"], "Transfer_Property"),
-    (["specific relief"], "Specific_Relief"),
+    (["transfer of property", "tpa"], "Transfer of Property"),
+    (["specific relief"], "Specific Relief"),
     (["arbitration", "conciliation"], "Arbitration"),
-    (["real estate", "rera"], "RERA"),
-    (["consumer protection", "consumer act"], "Consumer"),
-    (["insolvency", "ibc", "bankruptcy"], "IBC"),
-    (["negotiable instrument", "ni act", "cheque bounce", "section 138", "cheque dishonour", "dishonour of cheque"], "Negotiable"),
-    (["motor vehicle", "motor vehicles", "mv act", "motor accident", "motor claim"], "Motor"),
-    (["code on wages", "minimum wages"], "Labour_Wages"),
-    (["industrial relations", "industrial disputes"], "Labour_Relations"),
-    (["social security"], "Labour_Security"),
-    (["occupational safety", "osh code"], "Labour_OSH"),
-    (["posh", "sexual harassment"], "POSH"),
-    (["dpdp", "data protection"], "DPDP"),
-    (["information technology", "it act"], "IT_Act"),
-    (["money laundering", "pmla"], "PMLA"),
+    (["real estate", "rera"], "Real Estate"),
+    (["consumer protection", "consumer act"], "Consumer Protection"),
+    (["insolvency", "ibc", "bankruptcy"], "Insolvency"),
+    (["negotiable instrument", "ni act", "cheque bounce", "section 138", "cheque dishonour"], "Negotiable"),
+    (["motor vehicle", "mv act", "motor accident"], "Motor Vehicles"),
+    (["code on wages", "minimum wages"], ["Wages"]),
+    (["industrial relations", "industrial disputes"], ["Industrial Relations", "Industrial Disputes"]),
+    (["social security"], "Social Security"),
+    (["occupational safety", "osh code"], "Occupational Safety"),
+    (["posh", "sexual harassment"], "Sexual Harassment"),
+    (["dpdp", "data protection"], "Digital_Personal_Data"),
+    (["information technology", "it act"], "Information Technology"),
+    (["money laundering", "pmla"], "MONEY LAUNDERING"),
     (["prevention of corruption", "pc act", "corruption act"], "Corruption"),
-    (["arms act"], "ArmsAct"),
-    (["ndps", "narcotic", "psychotropic"], "Narcotic"),
+    (["arms act"], "Arms Act"),
+    (["ndps", "narcotic", "psychotropic"], "ndpsact"),
     (["pocso", "protection of children from sexual"], "pocso"),
-    (["sc st act", "sc/st", "scheduled castes", "atrocities act", "sc st atrocities", "sc/st atrocities"], "Scheduled"),
+    (["sc st act", "sc/st", "scheduled castes", "atrocities act"], "Scheduled_Castes"),
     (["environment protection", "epa"], "Environment"),
-    (["right to information", "rti"], "RTI"),
-    (["forest rights", "fra rules", "fra rule"], "FRA"),
+    (["right to information", "rti"], "Right to Information"),
+    (["forest rights", "fra"], "FRA"),
     (["pesa"], "pesa"),
+    
+    # --- CHHATTISGARH (CG) ACTS ---
     (["land revenue", "cg land revenue"], "Land_Revenue"),
     (["excise"], "Excise"),
     (["rent control"], "Rent_Control"),
-    (["municipal corporation"], "Municipal_Corp"),
+    (["municipal corporation"], "Municipal_Corporation"),
     (["municipalit"], "Municipalities"),
     (["panchayat"], "Panchayat"),
-    (["tendu"], "tendu"),
+    (["tendu"], "Tendu"),
     (["vanopaj"], "vanopaj"),
     (["lok sewa", "lok-sewa"], "Lok-Sewa"),
     (["lokayukt", "lokayukta"], "Lokayukt"),
+    (["lok aayog"], "Lok_Aayog"),
     (["special court", "special courts"], "Special Courts"),
-    (["cattle preservation", "agricultural cattle"], "Cattle"),
-    (["police act"], "CG_Police"),
-    (["co-operative", "cooperative societies"], "Cooperative"),
-    (["krishi upaj mandi", "mandi act"], "Mandi"),
+    (["cattle preservation", "agricultural cattle"], "Cattle_Preservation"),
+    (["police act"], "Police"),
+    (["co-operative", "cooperative societies"], "Co-operative"),
+    (["krishi upaj mandi", "mandi act"], "Krishi Upaj Mandi"),
     (["vishwavidyalaya", "university act"], "Vishwavidyalaya"),
-    (["nagar tatha gram", "town planning"], "Town_Planning"),
-    (["shops and establishments", "shops act"], "Shops"),
-    (["industrial employment", "standing orders"], "CG_Industrial"),
+    (["nagar tatha gram", "town planning"], "Nagar_Tatha_Gram"),
+    (["shops and establishments", "shops act"], "Shops_and_Establishments"),
+    (["industrial employment", "standing orders"], "INDUSTRIAL-EMPLOYMENT"),
 ]
 
 JUDGMENT_PATTERNS: List[str] = [
@@ -103,7 +107,6 @@ JUDGMENT_PATTERNS: List[str] = [
     "court has ruled", "case law on", "judgments on", "ruling", "rulings",
     "has the court held",
 ]
-
 
 CLASSIFIER_DIR = PROJECT_ROOT / "data" / "classifier" / "model"
 CLASSIFIER_CONFIDENCE_THRESHOLD: float = 0.30
@@ -127,14 +130,19 @@ def load_chunks(jsonl_path: str) -> List[Dict[str, Any]]:
     chunks = []
     with open(jsonl_path, 'r', encoding='utf-8') as f:
         for line in f:
-            chunks.append(json.loads(line))
+            line = line.strip()
+            if not line: continue
+            try:
+                chunks.append(json.loads(line))
+            except json.JSONDecodeError:
+                pass
     return chunks
 
 def tokenize(text: str) -> List[str]:
     tokens = re.findall(r'\w+', text.lower())
     return [_stemmer.stem(t) for t in tokens]
 
-def detect_source_filter(query: str) -> Optional[str]:
+def detect_source_filter(query: str) -> Optional[Union[str, List[str]]]:
     q = query.lower()
     for keywords, source_fragment in SOURCE_PATTERNS:
         for kw in keywords:
@@ -153,15 +161,6 @@ def matches_source(metadata: Dict[str, Any], source_filter: Optional[Union[str, 
 def query_wants_judgments(query: str) -> bool:
     q = query.lower()
     return any(p in q for p in JUDGMENT_PATTERNS)
-
-def extract_section_from_query(query: str) -> Optional[str]:
-    q = query.lower()
-    m = re.search(r'\barticle\s+(\d+[a-z]?)\b', q)
-    if m: return m.group(1).upper()
-    m = re.search(r'\b(?:section|sec\.?)\s+(\d+[a-z]?)\b', q)
-    if m: return m.group(1).upper()
-    return None
-
 
 def reciprocal_rank_fusion(dense_results: List[Tuple], sparse_results: List[Tuple], k: int = 60) -> Tuple[List[str], Dict[str, float]]:
     fused_scores: Dict[str, float] = {}
@@ -217,28 +216,37 @@ class LegalRetriever:
     def __init__(self, chunks_data: List[Dict[str, Any]]) -> None:
         self.chunks = chunks_data
         
-        # BM25 now uses the contextual text
         self._tokenized_corpus = [tokenize(self._get_contextual_text(doc)) for doc in self.chunks]
         self.bm25 = BM25Okapi(self._tokenized_corpus)
         
         self._bm25_cache: Dict[Tuple[Any, str], Tuple[Optional[BM25Okapi], List, List[int]]] = {}
         self.client = chromadb.PersistentClient(path=self._chroma_path())
         self._collection = None
-        self.model = SentenceTransformer('all-MiniLM-L6-v2', device='cpu')  # or "cuda" if available
-        self.reranker = CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2', device='cpu')  # or "cuda" if available
+        self.model = SentenceTransformer('all-MiniLM-L6-v2', device='cpu')  
+        self.reranker = CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2', device='cpu')  
         self.classifier = ActClassifier()
         self.ALL_SOURCES: List[str] = []
         self.SECTION_MAP: Dict[Tuple[str, str], List[str]] = {}
         self._initialize_metadata_maps()
 
     def _get_contextual_text(self, chunk: Dict[str, Any]) -> str:
-        """Matches the logic used in embed.py so BM25 sees the same text."""
         meta = chunk["metadata"]
-        source = meta.get("source", "").replace(".pdf", "").replace(".PDF", "").replace("_", " ")
-        sec = meta.get("section", meta.get("article", meta.get("para", "")))
+        source = meta.get("source", "").rsplit('.', 1)[0].replace("_", " ")
+        
+        if "section" in meta:
+            label, sec = "Section", meta["section"]
+        elif "article" in meta:
+            label, sec = "Article", meta["article"]
+        elif "para" in meta:
+            label, sec = "Para", meta["para"]
+        else:
+            label, sec = "", ""
+            
+        part_str = f" (Part {meta['part']})" if "part" in meta else ""
+        
         if sec:
-            return f"[{source}] [Section {sec}] {chunk['text']}"
-        return f"[{source}] {chunk['text']}"
+            return f"[{source}] [{label} {sec}]{part_str} {chunk['text']}"
+        return f"[{source}]{part_str} {chunk['text']}"
 
     @staticmethod
     def _chroma_path() -> str:
@@ -345,38 +353,48 @@ class LegalRetriever:
 
     def hybrid_search(self, query: str, top_k: int = 5, source_filter=None, doc_type_filter: Optional[str] = None, rerank: bool = True, exhaustive: bool = False) -> List[Dict[str, Any]]:
         
-        # NO HINTS. We rely purely on the neural network.
-        if not exhaustive:
-            if source_filter is None: source_filter = detect_source_filter(query)
-            if doc_type_filter is None and query_wants_judgments(query):
-                doc_type_filter = "judgment"
-                source_filter = None
+        if source_filter is None: 
+            source_filter = detect_source_filter(query)
             
-            if not source_filter and doc_type_filter != "judgment":
-                classifier_fragments = self.classifier.classify(query)
-                if classifier_fragments: source_filter = classifier_fragments
-
-            if not source_filter and doc_type_filter != "judgment":
-                llm_act, _ = extract_act_section(query)
-                if llm_act:
-                    frags = get_fragments_for_act(llm_act)
-                    if frags: source_filter = frags
+        if doc_type_filter is None and query_wants_judgments(query):
+            doc_type_filter = "judgment"
+            source_filter = None
             
-        return self._execute_search_pipeline(query, top_k, source_filter, doc_type_filter, rerank, exhaustive)
+        forced_ids = []
+            
+        if not source_filter and doc_type_filter != "judgment":
+            llm_act, llm_sec = extract_act_section(query)
+            if llm_act:
+                frags = get_fragments_for_act(llm_act)
+                if frags: source_filter = frags
+                
+            if llm_sec and source_filter:
+                forced_ids = self.find_chunks_by_section(source_filter, llm_sec, doc_type_filter)
+                if forced_ids:
+                    print(f"\n[DEBUG] ⚡ LLM extracted Section {llm_sec}. Force-routing {len(forced_ids)} chunks to the top.\n")
+                    
+        return self._execute_search_pipeline(query, top_k, source_filter, doc_type_filter, rerank, exhaustive, forced_ids)
 
-    def _execute_search_pipeline(self, query: str, top_k: int, source_filter, doc_type_filter: Optional[str], rerank: bool, exhaustive: bool) -> List[Dict[str, Any]]:
+    def _execute_search_pipeline(self, query: str, top_k: int, source_filter, doc_type_filter: Optional[str], rerank: bool, exhaustive: bool, forced_ids: List[str] = None) -> List[Dict[str, Any]]:
         final_results: List[Dict[str, Any]] = []
         seen_ids: set = set()
+        
+        general_candidates: List[Dict[str, Any]] = []
+        id_to_chunk = {f"chunk_{i}": self.chunks[i] for i in range(len(self.chunks))}
 
-        # 1. FETCH CANDIDATES
+        if forced_ids:
+            for cid in forced_ids:
+                c = id_to_chunk.get(cid)
+                if c and cid not in seen_ids:
+                    final_results.append({"id": c["id"], "text": c["text"], "metadata": c["metadata"], "fused_score": 999.0, "match_type": "forced_exact_match"})
+                    seen_ids.add(cid)
+
         search_depth = 100 if exhaustive else 40
         dense_results = self.dense_search(query, top_k=search_depth, source_filter=source_filter, doc_type_filter=doc_type_filter)
         sparse_results = self.sparse_search(query, top_k=search_depth, source_filter=source_filter, doc_type_filter=doc_type_filter)
         
         sorted_ids, fused_scores = reciprocal_rank_fusion(dense_results, sparse_results)
-        id_to_chunk = {f"chunk_{i}": self.chunks[i] for i in range(len(self.chunks))}
         
-        general_candidates: List[Dict[str, Any]] = []
         candidate_limit = 100 if exhaustive else 30
         for cid in sorted_ids:
             if cid in seen_ids: continue
@@ -384,47 +402,47 @@ class LegalRetriever:
             if c: general_candidates.append({"id": cid, **c})
             if len(general_candidates) >= candidate_limit: break
 
-        # 2. STRATIFIED RERANKING (50/50 Split)
         if rerank and general_candidates:
-            acts = [c for c in general_candidates if c["metadata"].get("doc_type") != "judgment"]
-            judgments = [c for c in general_candidates if c["metadata"].get("doc_type") == "judgment"]
-
-            reranked_acts = []
-            if acts:
-                pairs = [(query, self._get_contextual_text(c)) for c in acts]
-                scores = self.reranker.predict(pairs)
-                reranked_acts = sorted(zip(acts, scores), key=lambda x: x[1], reverse=True)
-
-            reranked_judgments = []
-            if judgments:
-                pairs = [(query, self._get_contextual_text(c)) for c in judgments]
-                scores = self.reranker.predict(pairs)
-                reranked_judgments = sorted(zip(judgments, scores), key=lambda x: x[1], reverse=True)
-
-            # 50% ACTS, 50% JUDGMENTS
-            act_slots = min(top_k, max(2, int(top_k * 0.5)))
-            judgment_slots = max(0, top_k - act_slots)
-
-            for c, s in reranked_acts[:act_slots]:
-                final_results.append({"id": c["id"], "text": c["text"], "metadata": c["metadata"], "fused_score": float(s), "match_type": "act_reranked"})
+            remaining_slots = max(0, top_k - len(final_results))
             
-            for c, s in reranked_judgments[:judgment_slots]:
-                final_results.append({"id": c["id"], "text": c["text"], "metadata": c["metadata"], "fused_score": float(s), "match_type": "judgment_reranked"})
+            if remaining_slots > 0:
+                acts = [c for c in general_candidates if c["metadata"].get("doc_type") != "judgment"]
+                judgments = [c for c in general_candidates if c["metadata"].get("doc_type") == "judgment"]
 
-            if len(final_results) < top_k:
-                for c, s in reranked_acts[act_slots:] + reranked_judgments[judgment_slots:]:
-                    if len(final_results) >= top_k: break
-                    final_results.append({"id": c["id"], "text": c["text"], "metadata": c["metadata"], "fused_score": float(s), "match_type": "fallback_reranked"})
+                reranked_acts = []
+                if acts:
+                    pairs = [(query, self._get_contextual_text(c)) for c in acts]
+                    scores = self.reranker.predict(pairs)
+                    reranked_acts = sorted(zip(acts, scores), key=lambda x: x[1], reverse=True)
+
+                reranked_judgments = []
+                if judgments:
+                    pairs = [(query, self._get_contextual_text(c)) for c in judgments]
+                    scores = self.reranker.predict(pairs)
+                    reranked_judgments = sorted(zip(judgments, scores), key=lambda x: x[1], reverse=True)
+
+                act_slots = min(remaining_slots, max(2, int(remaining_slots * 0.5)))
+                judgment_slots = max(0, remaining_slots - act_slots)
+
+                for c, s in reranked_acts[:act_slots]:
+                    final_results.append({"id": c["id"], "text": c["text"], "metadata": c["metadata"], "fused_score": float(s), "match_type": "act_reranked"})
+                
+                for c, s in reranked_judgments[:judgment_slots]:
+                    final_results.append({"id": c["id"], "text": c["text"], "metadata": c["metadata"], "fused_score": float(s), "match_type": "judgment_reranked"})
+
+                if len(final_results) < top_k:
+                    for c, s in reranked_acts[act_slots:] + reranked_judgments[judgment_slots:]:
+                        if len(final_results) >= top_k: break
+                        final_results.append({"id": c["id"], "text": c["text"], "metadata": c["metadata"], "fused_score": float(s), "match_type": "fallback_reranked"})
 
         else:
-            for c in general_candidates[:top_k]:
+            for c in general_candidates:
+                if len(final_results) >= top_k: break
+                if c["id"] in seen_ids: continue
                 final_results.append({"id": c["id"], "text": c["text"], "metadata": c["metadata"], "fused_score": fused_scores.get(c["id"], 0.0), "match_type": "rrf"})
 
         return final_results[:top_k]
 
-# ------------------------------------------------------------------
-# BRIDGE FUNCTION FOR generator.py
-# ------------------------------------------------------------------
 _global_retriever = None
 _retriever_lock = threading.Lock()
 

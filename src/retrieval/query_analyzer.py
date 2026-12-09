@@ -8,6 +8,7 @@ import os
 import re
 import json
 import logging
+from pathlib import Path
 from functools import lru_cache
 
 from dotenv import load_dotenv
@@ -16,7 +17,9 @@ from groq import Groq
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
-load_dotenv()
+# --- Load .env from project root ---
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+load_dotenv(dotenv_path=PROJECT_ROOT / ".env")
 
 _client = None
 
@@ -26,10 +29,6 @@ def _get_client():
         _client = Groq(api_key=os.getenv("GROQ_API_KEY"))
     return _client
 
-
-# ------------------------------------------------------------------
-# Canonical act names → source fragments in the retriever
-# ------------------------------------------------------------------
 ACT_NAME_TO_FRAGMENTS = {
     "IPC": ["IPC_eng"],
     "Indian Penal Code": ["IPC_eng"],
@@ -45,14 +44,14 @@ ACT_NAME_TO_FRAGMENTS = {
     "Civil Procedure Code": ["civil_procedure"],
     "Indian Evidence Act": ["iea_1872"],
     "Evidence Act": ["iea_1872"],
-    "Constitution": ["constitution"],
+    "Constitution": ["Constitution"],
     "Hindu Marriage Act": ["Hindu_Marriage"],
     "Special Marriage Act": ["Special_Marriage"],
     "Dowry Prohibition Act": ["Dowry_Prohibition"],
     "Domestic Violence Act": ["Domestic_Violence"],
     "Protection of Women from Domestic Violence Act": ["Domestic_Violence"],
-    "Prohibition of Child Marriage Act": ["Child_Marriage"],
-    "Child Marriage Act": ["Child_Marriage"],
+    "Prohibition of Child Marriage Act": ["Child Marriage"],
+    "Child Marriage Act": ["Child Marriage"],
     "Negotiable Instruments Act": ["Negotiable"],
     "NI Act": ["Negotiable"],
     "Motor Vehicles Act": ["Motor"],
@@ -60,13 +59,13 @@ ACT_NAME_TO_FRAGMENTS = {
     "NDPS Act": ["Narcotic"],
     "POCSO Act": ["pocso"],
     "Protection of Children from Sexual Offences Act": ["pocso"],
-    "Arms Act": ["ArmsAct"],
+    "Arms Act": ["Arms Act"],
     "Prevention of Corruption Act": ["Corruption"],
     "PC Act": ["Corruption"],
     "SC/ST (PoA) Act": ["Scheduled"],
     "Scheduled Castes and Scheduled Tribes (Prevention of Atrocities) Act": ["Scheduled"],
     "Juvenile Justice Act": ["Juvenile"],
-    "Maintenance and Welfare of Parents Act": ["Maintenance_and_Welfare"],
+    "Maintenance and Welfare of Parents Act": ["Maintenance"],
     "PESA": ["pesa"],
     "Panchayats (Extension to Scheduled Areas) Act": ["pesa"],
     "Forest Rights Act Rules": ["FRA"],
@@ -80,14 +79,16 @@ ACT_NAME_TO_FRAGMENTS = {
     "Chhattisgarh Municipalities Act": ["Municipalities"],
     "CG Panchayat Raj Act": ["Panchayat"],
     "Chhattisgarh Panchayat Raj Act": ["Panchayat"],
-    "CG Tendu Patta Act": ["tendu"],
-    "Chhattisgarh Tendu Patta Act": ["tendu"],
+    "CG Tendu Patta Act": ["Tendu"],
+    "Chhattisgarh Tendu Patta Act": ["Tendu"],
     "CG Vanopaj Act": ["vanopaj"],
     "Chhattisgarh Vanopaj Act": ["vanopaj"],
     "CG Lok Sewa Guarantee Act": ["Lok-Sewa"],
     "Chhattisgarh Lok Sewa Guarantee Act": ["Lok-Sewa"],
     "CG Special Courts Act": ["Special Courts"],
-    "CG Cattle Preservation Rules": ["Cattle"],
+    "CG Cattle Preservation Rules": ["Cattle_Preservation"],
+    "DPDP": ["Digital_Personal_Data"],
+    "Digital Personal Data Protection Act": ["Digital_Personal_Data"],
 }
 
 VALID_ACT_NAMES = sorted(ACT_NAME_TO_FRAGMENTS.keys())
@@ -149,9 +150,6 @@ def _extract_json(text):
 
 @lru_cache(maxsize=512)
 def extract_act_section(query, model="openai/gpt-oss-20b", timeout=10):
-    """
-    Returns (act_name, section) where either may be None.
-    """
     if not query or len(query.strip()) < 5:
         return (None, None)
 
@@ -192,7 +190,6 @@ def extract_act_section(query, model="openai/gpt-oss-20b", timeout=10):
         return (None, None)
 
 def get_fragments_for_act(act_name):
-    """Return source fragments for an act name, or None."""
     if not act_name:
         return None
     return ACT_NAME_TO_FRAGMENTS.get(act_name)
@@ -202,76 +199,6 @@ for _act, _frags in ACT_NAME_TO_FRAGMENTS.items():
     for _f in _frags:
         FRAGMENT_TO_ACT_NAMES.setdefault(_f, []).append(_act)
 
-SECTION_REFINE_PROMPT = """You are a legal section identifier for Indian and Chhattisgarh law.
-
-Given a user query and the specific act that applies, identify the SINGLE section number of that act that most directly answers the query.
-
-Rules:
-- Return the section number as a plain string like "25" or "138" or "498A".
-- If you are not confident, set "section" to null.
-- Only return a section that exists in this act.
-- Return ONLY a JSON object with key "section". No thinking, no markdown fences.
-
-Examples:
-Query: "What are the penalties for carrying an unlicensed gun?"
-Act: Arms Act
-{"section": "25"}
-
-Query: "Punishment for dishonour of cheque"
-Act: Negotiable Instruments Act
-{"section": "138"}
-
-Query: "How do I file for divorce?"
-Act: Hindu Marriage Act
-{"section": "13"}
-
-Query: "What is the process for something I don't know about?"
-Act: Motor Vehicles Act
-{"section": null}
-"""
-
-@lru_cache(maxsize=512)
-def refine_section_with_llm(query, act_name, model="openai/gpt-oss-20b"):
-    """
-    Ask the LLM which section of a GIVEN act answers the query.
-    Returns section string or None.
-    """
-    if not query or not act_name:
-        return None
-
-    try:
-        client = _get_client()
-        user_prompt = f"Query: {query}\nAct: {act_name}"
-        response = client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": SECTION_REFINE_PROMPT},
-                {"role": "user", "content": user_prompt},
-            ],
-            temperature=0.0,
-            max_tokens=200,
-        )
-        content = response.choices[0].message.content
-        parsed = _extract_json(content)
-
-        if not parsed:
-            return None
-
-        section = parsed.get("section")
-        if section is None:
-            return None
-
-        section = str(section).strip()
-        if not re.match(r'^[0-9]+[A-Za-z]?(\([0-9]+\))?$', section):
-            return None
-
-        return section
-
-    except Exception as e:
-        logger.error(f"Error during section refinement: {type(e).__name__}: {str(e)[:120]}")
-        return None
-
 def act_name_for_fragment(fragment):
-    """Return the primary act name for a source fragment, or None."""
     names = FRAGMENT_TO_ACT_NAMES.get(fragment)
     return names[0] if names else None
