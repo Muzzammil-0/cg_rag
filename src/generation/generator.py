@@ -120,7 +120,6 @@ def _normalize_source(s: str) -> str:
     return re.sub(r'[^a-z0-9]', '', s)
 
 def _extract_section_key(section_str: str) -> Optional[str]:
-    """Extracts the numeric/alphanumeric part of a section, article, or para string."""
     if not section_str:
         return None
     m = re.match(r'^\s*(?:section|article|para)?\s*(\d+[A-Za-z]*)', str(section_str), re.IGNORECASE)
@@ -273,6 +272,27 @@ def extract_legal_issues(fact_pattern: str, model: str = DEFAULT_MODEL) -> List[
     print("[WARNING] Failed to extract issues. Falling back to full fact pattern.")
     return []
 
+def refine_query_on_failure(fact_pattern: str, current_issues: List[str], model: str) -> List[str]:
+    """CRAG Step: If retrieval missed the core crime, ask the LLM to rewrite the query focusing on the facts."""
+    system_msg = (
+        "You are a legal search assistant. The initial search based on these issues failed to find the core substantive offence. "
+        "Read the original fact pattern and extract the specific penal sections (e.g., theft, murder, assault) that apply. "
+        "Return a JSON object with key 'refined_issues' containing 2-3 phrases like 'theft under BNS' or 'murder under IPC'. "
+        "Output ONLY the raw JSON object."
+    )
+    user_msg = f"Fact Pattern:\n{fact_pattern}\n\nPrevious Issues:\n{current_issues}\n\nOutput the JSON object now."
+    
+    response = call_groq_with_retry(model=model, messages=[
+        {"role": "system", "content": system_msg},
+        {"role": "user", "content": user_msg}
+    ], temperature=0.1, max_tokens=300)
+    
+    if response:
+        parsed = extract_json(response.choices[0].message.content)
+        if parsed and isinstance(parsed.get("refined_issues"), list):
+            return [str(x).strip() for x in parsed["refined_issues"]]
+    return []
+
 # ------------------------------------------------------------
 # Mode 1: Retrieval + Answer (Q&A)
 # ------------------------------------------------------------
@@ -311,8 +331,7 @@ def generate_answer(question: str, top_k: int = 20, model: str = DEFAULT_MODEL, 
     else:
         parsed = validate_citations(parsed, results)
 
-    # --- NEW: GRACEFUL FALLBACK ---
-    # If the LLM says "Not found", extract the top 3 sections we DID find.
+    # --- GRACEFUL FALLBACK ---
     if "not found" in parsed.get("answer", "").lower() and results:
         related = []
         seen = set()
@@ -338,12 +357,11 @@ def generate_answer(question: str, top_k: int = 20, model: str = DEFAULT_MODEL, 
             parsed["related_references"] = related
             if verbose:
                 print(f"[DEBUG] Fallback triggered. Related references: {related}")
-    # ------------------------------
 
     return parsed, results
 
 # ------------------------------------------------------------
-# Mode 2: Reasoning with Query Expansion + Regeneration
+# Mode 2: Reasoning with Corrective RAG (CRAG)
 # ------------------------------------------------------------
 def generate_reasoning(fact_pattern: str, top_k: int = 15, model: str = DEFAULT_MODEL, verbose: bool = True) -> Tuple[Optional[ParsedData], Optional[RetrievalResults]]:
     print(f"\n[DEBUG] Extracting legal issues for fact pattern...")
@@ -366,6 +384,32 @@ def generate_reasoning(fact_pattern: str, top_k: int = 15, model: str = DEFAULT_
                 
     all_results = sorted(all_results, key=lambda x: x.get("fused_score", 0), reverse=True)
     results = all_results[:top_k]
+    
+    # --- CORRECTIVE RAG (CRAG) LOOP ---
+    # Check if the retrieved chunks actually contain penal code sections (IPC/BNS)
+    has_penal_codes = any(
+        "ipc" in r["metadata"].get("source", "").lower() or 
+        "bns" in r["metadata"].get("source", "").lower() 
+        for r in results
+    )
+    
+    if not has_penal_codes:
+        if verbose: print("[DEBUG] Core offence (IPC/BNS) missing from retrieval. Triggering Corrective RAG...")
+        refined_issues = refine_query_on_failure(fact_pattern, legal_issues, model)
+        
+        if refined_issues:
+            print(f"[DEBUG] Refined Queries: {refined_issues}")
+            for q in refined_issues:
+                res = hybrid_search(q, top_k=4, exhaustive=True)
+                for r in res:
+                    if r["id"] not in seen_ids:
+                        all_results.append(r)
+                        seen_ids.add(r["id"])
+            
+            all_results = sorted(all_results, key=lambda x: x.get("fused_score", 0), reverse=True)
+            results = all_results[:top_k]
+            print(f"[DEBUG] Expanded retrieval to {len(results)} chunks after CRAG.")
+    
     print(f"[DEBUG] Combined {len(all_results)} total chunks from all queries. Kept top {len(results)}.")
     
     if not results: return None, None
@@ -436,7 +480,6 @@ if __name__ == "__main__":
         if answer_data:
             print(f"\n✅ Answer:\n{answer_data.get('answer', 'N/A')}")
             
-            # Print the related references if they exist
             if answer_data.get("related_references"):
                 print("\n📚 Related Provisions in Corpus:")
                 for ref in answer_data["related_references"]:
