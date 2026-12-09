@@ -9,139 +9,124 @@ app_file: app_gradio.py
 pinned: false
 ---
 
-# ⚖️ CG Legal RAG (V2)
+# ⚖️ CG Legal RAG
 
-**Live demo:** [huggingface.co/spaces/Muzzammil55/cg-legal-rag](https://huggingface.co/spaces/Muzzammil55/cg-legal-rag)
+**Live Demo:** [huggingface.co/spaces/Muzzammil55/cg-legal-rag](https://huggingface.co/spaces/Muzzammil55/cg-legal-rag)
 
-A legal research assistant for Indian central law and Chhattisgarh state law. Ask a question in plain English to get cited answers, or enter a complex fact pattern to simulate a courtroom's legal reasoning.
+A legal research assistant for Indian Central Law and Chhattisgarh State Law. The system supports standard Q&A with citations and a reasoning mode that extracts legal issues from a fact pattern to simulate courtroom arguments.
 
-Built end-to-end: data ingestion -> chunking -> embeddings -> **Multi-Query Hybrid Retrieval** -> LLM generation -> **Quote Verification** -> Dockerized deployment.
-
----
-
-## 🚀 V2 Architecture Upgrades
-
-* **Contextual Chunk Embedding:** Each chunk is prepended with its Act name and Section (e.g., `[Chhattisgarh Rent Control Act] [Section 11]`) before embedding, so the vector represents the Act and section context rather than isolated text.
-* **Stratified Reranking (50/50 Split):** At typical `top_k`, the final context balances Bare Acts (statutes) and Judgments (case law) roughly 50/50, so long High Court judgments are less likely to crowd out statutes.
-* **Multi-Query Reasoning:** For complex fact patterns, an LLM extracts 3–6 distinct legal issues, runs a separate search for each, and merges the results, which reduces the "query dilution" problem.
-* **Quote Verification (anti-hallucination):** The LLM is asked to return the exact text it used. A Python check (`verify_provision_quotes`) drops provisions whose quote cannot be matched to the cited act's retrieved text and regenerates the narrative. This catches many fabrications, but it is an n-gram heuristic, not a proof of correctness.
-* **Neural Retrieval:** Manual `SECTION_HINTS` were removed in favor of neural embeddings and the Cross-Encoder.
+Pipeline: Data Ingestion → Semantic Chunking → Embeddings → Hybrid Retrieval → Corrective RAG → LLM Generation → N-Gram Verification → Docker Deployment.
 
 ---
 
-## 📊 Corpus
+## Architecture & Features
+
+*   **Hybrid Retrieval:** Combines BM25 (sparse) and MiniLM-L6 (dense) via Reciprocal Rank Fusion (RRF).
+*   **Stratified Reranking:** Uses a Cross-Encoder (ms-marco-MiniLM-L-6-v2) and enforces a 50/50 split between Bare Acts and High Court Judgments to provide statutory and case-law context.
+*   **Corrective RAG (CRAG):** In reasoning mode, if the initial multi-query retrieval misses the core penal code (e.g., failing to retrieve BNS/IPC sections for a theft fact pattern), the system triggers a secondary search to fill the semantic gap.
+*   **Graceful Fallback:** If the LLM determines the answer is not in the context, it returns a strict "Not found" response. The backend then extracts the top retrieved sections and presents them as "Related Provisions" to maintain utility without hallucinating.
+*   **Quote Verification:** Uses a ratio-based N-gram overlap check to verify that quotes returned by the LLM actually exist in the retrieved text.
+
+---
+
+## System Pipeline
+
+    User Query
+        │
+        ▼
+    [ Query Analysis & Multi-Query Expansion ]
+        │
+        ▼
+    [ Hybrid Retrieval ]
+        │ • BM25 + ChromaDB (MiniLM-L6)
+        │ • Reciprocal Rank Fusion (RRF)
+        ▼
+    [ Corrective RAG (CRAG) Check ]
+        │ • Verify presence of core penal code
+        │ • Trigger secondary search if missing
+        ▼
+    [ Stratified Reranking ]
+        │ • Cross-Encoder scoring
+        │ • 50/50 split (Acts / Judgments)
+        ▼
+    [ LLM Generation & Guardrails ]
+        │ • Strict context-only prompt
+        │ • N-Gram Quote Verification
+        ▼
+    Cited answer + retrieved chunks
+
+---
+
+## Corpus & Data
 
 | Category | Count |
 |----------|-------|
-| Central Acts | 48 |
-| Chhattisgarh Acts | 16 |
+| Central Acts | 42 |
+| Chhattisgarh Acts | 22 |
 | CG High Court Judgments | 2,576 |
 | **Total documents** | **2,640** |
-| **Total indexed chunks** | **36,019** |
+| **Total indexed chunks** | **30,234** |
 
-Includes criminal law, civil procedure, labour codes (Wages, Social Security), data privacy (DPDP), RERA, consumer protection, and Chhattisgarh state laws.
-
----
-
-## 🏗️ System Architecture
-
-User Query
-    │
-    ▼
-[ Query Analysis & Multi-Query Expansion ]
-    │ • Issue extraction via Groq LLM
-    ▼
-[ Hybrid Retrieval (Exhaustive) ]
-    │ • BM25 (sparse, Porter-stemmed)
-    │ • MiniLM-L6 dense embeddings (ChromaDB)
-    │ • Reciprocal Rank Fusion (RRF)
-    ▼
-[ Stratified Reranking ]
-    │ • Split candidates: Acts vs Judgments
-    │ • Cross-Encoder (ms-marco) rerank
-    │ • Enforce 50/50 context split
-    ▼
-[ LLM Generation & Guardrails ]
-    │ • Strict "use only context" prompt
-    │ • N-Gram Quote Verification (anti-hallu)
-    │ • Ranked Multi-Outcome generation
-    ▼
-Cited answer + retrieved chunks
+*The database (ChromaDB) is versioned via Git LFS and copied to `/tmp` on Hugging Face startup to avoid rebuilding embeddings on cold starts.*
 
 ---
 
-## 📈 Evaluation Metrics
+## Evaluation Metrics
 
-### Retrieval (Strict Bare-Act Matching)
-
-> **Note:** V1 achieved a higher Recall@1 by using hardcoded section hints. V2 uses pure neural retrieval and intentionally surfaces High Court judgments alongside Bare Acts. This lowers strict Recall@1; the trade-off is intended to give the LLM more case-law context for reasoning.
+*Evaluated on a set of 58 strict bare-act matching questions. The 50/50 stratified split intentionally retrieves judgments, which lowers strict bare-act recall.*
 
 | Metric | Value |
 |--------|-------|
-| recall@1 | 0.414 |
-| recall@3 | 0.500 |
-| recall@5 | 0.621 |
-| recall@10 | 0.621 |
-| MRR | 0.481 |
-
-### Generation (20-question sample)
-
-To evaluate the actual answers (not just the retrieval), `evaluate_generation.py` was run on a 20-question sample.
-
-| Metric | Value |
-|--------|-------|
-| answer_rate | 0.800 |
-| citation_grounding | 0.600 |
-| keyword_coverage | 0.642 |
-| mean_confidence | 0.972 |
-| not_found_accuracy | 3/3 PASS |
-
-**What this means:**
-
-* **Answer Rate (80%):** The system successfully provided a grounded answer for 16 out of 20 questions.
-* **Not-Found (100%):** On the out-of-domain tests (crypto tax, space mining, jaywalking), the guardrail returned "Not found in provided context."
-* **Citation Grounding (60%):** In 12 out of 20 cases, the system cited the exact bare act section we expected. The other 8 cases fell into two buckets:
-    1. **Refusal (Safe Fallback):** For `ipc_theft_def`, `bns_theft`, `crpc_fir`, and `bnss_fir`, the retriever pulled semantically related provisions but missed the exact definition section. The LLM correctly refused to answer rather than hallucinating.
-    2. **Judgment Citations:** For `const_article21` and `crpc_bail`, the LLM cited a High Court judgment discussing the law rather than the bare act itself, which is a natural byproduct of the 50/50 Stratified Reranking.
+| Recall@1 | 0.310 |
+| Recall@3 | 0.397 |
+| Recall@5 | 0.397 |
+| Recall@10 | 0.466 |
+| MRR | 0.358 |
+| Not-Found Guardrail | 3/3 PASS |
 
 ---
 
-## 🛠️ Stack
+## Stack
 
 | Layer | Tool |
 |-------|------|
-| PDF extraction | PyMuPDF |
-| Chunking | Custom regex (acts by section, judgments by paragraph) |
+| PDF Extraction | PyMuPDF |
+| Chunking | Custom Python (Sections/Paragraphs) |
 | Embeddings | sentence-transformers/all-MiniLM-L6-v2 |
-| Vector store | ChromaDB (cosine) |
-| Sparse retrieval | rank_bm25 with Porter stemming |
+| Vector Store | ChromaDB (cosine) |
+| Sparse Retrieval | rank_bm25 (Porter stemming) |
 | Reranking | cross-encoder/ms-marco-MiniLM-L-6-v2 |
 | LLM | Groq (openai/gpt-oss-120b) |
 | API | FastAPI + Pydantic |
 | UI | Gradio |
-| Storage | SQLite (query logs) |
-| Deployment | HuggingFace Spaces + Docker |
+| Deployment | Hugging Face Spaces + Docker |
 
 ---
 
-## 🚦 Running Locally
+## Technical Notes
 
-    # 1. Install dependencies
+*   **Chunking Limits:** Long statutes (e.g., Section 11 of the CG Rent Control Act) are split into overlapping chunks with `(Part X)` metadata to prevent truncation by the embedding model's 256-token limit.
+*   **Metadata Handling:** The pipeline dynamically assigns `[Section]`, `[Article]`, or `[Para]` labels based on the document type, preventing mislabeling of judgments or constitutional articles.
+*   **Noise Filtering:** The chunker includes monotonic checks and length filters to drop table-of-contents entries and footnotes that often get mistaken for statutory text.
+
+---
+
+## Running Locally
+
+    # Install dependencies
     pip install -r requirements.txt
 
-    # 2. Set up environment variables
+    # Set up environment variables
     cp .env.example .env
-    # Add your own GROQ_API_KEY to the .env file
+    # Add GROQ_API_KEY to the .env file
 
-    # 3. Build the database (optional, if data is not already cached)
+    # Build the database (optional if ChromaDB is cached)
     python src/ingestion/extract_pdf.py
     python src/chunking/chunker.py
     python src/embeddings/embed.py
 
-    # 4. Run the UI
+    # Run the UI
     python app_gradio.py
-
-Optional data-pipeline / training dependencies (classifier training, judgment fetching) are listed in `requirements-dev.txt`.
 
 ### Docker
 
@@ -150,40 +135,13 @@ Optional data-pipeline / training dependencies (classifier training, judgment fe
 
 ---
 
-## 🧪 Testing & Evaluation
+## Limitations
 
-    # Unit tests — heavy modules are mocked and no network calls are made.
-    # Requires GROQ_API_KEY in .env (the generator builds a client at import time).
-    pip install -r requirements-dev.txt
-    python -m pytest
-
-    # Retrieval metrics: recall@k, MRR, not-found guardrail
-    python src/evaluation/evaluate.py
-
-    # Generation metrics: answer_rate, citation_grounding, keyword_coverage.
-    # Calls the live LLM and uses API quota — cap it with --limit.
-    python src/evaluation/evaluate_generation.py --limit 20
-
----
-
-## Engineering highlights
-
-1. **Contextual Embeddings:** Prepending metadata to chunk text before vectorization.
-2. **Multi-Query Decomposition:** Splitting a fact pattern into sub-queries, running deep searches, and merging the results.
-3. **Deterministic Guardrails:** Python N-gram matching checks LLM JSON output to catch fabricated legal quotes.
-4. **Dynamic UI Generation:** Gradio generators (`yield`) stream status updates and render complex JSON into Markdown.
-5. **Dockerization:** A CPU-optimized image (torch CPU wheels, model caching) reduces image size from ~5 GB to ~1.8 GB.
-
----
-
-## ⚠️ Limitations
-
-* **Corpus Coverage:** The judgment corpus is a 2,576-document sample, not the complete Indian Kanoon archive.
-* **Section Matching:** Exhaustive search prioritizes semantic similarity. For highly specific section lookups, it may retrieve a judgment discussing the section rather than the bare section itself.
-* **Not Legal Advice:** This is an educational tool, not a substitute for a licensed attorney.
+*   **Table Extraction:** Penalty amounts in schedule tables (e.g., DPDP Act fines) are often parsed as noise by the text chunker. Table-specific extraction (e.g., `pdfplumber`) is required for accurate retrieval of tabular data.
+*   **Layman Acronyms:** Pure neural retrieval struggles with acronyms not present in the bare act text (e.g., "FIR" vs. "Information in cognizable cases"). An LLM query-expansion layer would address this.
+*   **Corpus Size:** The judgment corpus is a 2,576-document sample, not the complete Indian Kanoon archive.
 
 ---
 
 ## License
-
-MIT — see [LICENSE](LICENSE).
+MIT
