@@ -386,7 +386,7 @@ class LegalRetriever:
             for cid in forced_ids:
                 c = id_to_chunk.get(cid)
                 if c and cid not in seen_ids:
-                    final_results.append({"id": c["id"], "text": c["text"], "metadata": c["metadata"], "fused_score": 999.0, "match_type": "forced_exact_match"})
+                    final_results.append({"id": cid, "text": c["text"], "metadata": c["metadata"], "fused_score": 999.0, "match_type": "forced_exact_match"})
                     seen_ids.add(cid)
 
         search_depth = 100 if exhaustive else 40

@@ -41,13 +41,17 @@ def _format_citation(c_idx, results):
         elif "para" in m: label = "Para"
         else: label = ""
         
-        sec_val = m.get("section") or m.get("article") or m.get("para") or ""
         sec_str = str(sec_val)
-        if "part" in m:
-            sec_str += f" (Part {m['part']})"
-            
-        return f"- **[Citation {c_idx}]** {src} — {label} {sec_str}"
-    return None
+    if sec_str.lower() == "unknown":
+        sec_str = "" # Hide it if it's unknown
+    
+    if "part" in m and sec_str:
+        sec_str += f" (Part {m['part']})"
+    
+    if not sec_str:
+        return f"- **[Citation {c_idx}]** {src}"
+    
+    return f"- **[Citation {c_idx}]** {src} — {label} {sec_str}"
 
 # ------------------------------------------------------------
 # Tab 1: Ask a legal question
