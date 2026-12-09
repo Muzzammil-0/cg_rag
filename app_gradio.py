@@ -31,26 +31,37 @@ print("GROQ_API_KEY set:", bool(os.getenv("GROQ_API_KEY")))
 # Helper to format citations cleanly
 def _format_citation(c_idx, results):
     idx = c_idx - 1
-    if 0 <= idx < len(results):
-        m = results[idx]["metadata"]
-        src = m.get("source", "")
+    if not (0 <= idx < len(results)):
+        return None
         
-        # Determine correct label (Section, Article, Para)
-        if "section" in m: label = "Section"
-        elif "article" in m: label = "Article"
-        elif "para" in m: label = "Para"
-        else: label = ""
+    m = results[idx]["metadata"]
+    src = m.get("source", "")
+    
+    # Determine correct label (Section, Article, Para)
+    if "section" in m: 
+        label = "Section"
+        sec_val = m["section"]
+    elif "article" in m: 
+        label = "Article"
+        sec_val = m["article"]
+    elif "para" in m: 
+        label = "Para"
+        sec_val = m["para"]
+    else: 
+        label = ""
+        sec_val = ""
         
-        sec_str = str(sec_val)
+    sec_str = str(sec_val)
+    
     if sec_str.lower() == "unknown":
         sec_str = "" # Hide it if it's unknown
-    
+
     if "part" in m and sec_str:
         sec_str += f" (Part {m['part']})"
-    
+
     if not sec_str:
         return f"- **[Citation {c_idx}]** {src}"
-    
+
     return f"- **[Citation {c_idx}]** {src} — {label} {sec_str}"
 
 # ------------------------------------------------------------
